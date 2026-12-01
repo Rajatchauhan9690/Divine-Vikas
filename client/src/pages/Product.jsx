@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import { createPortal } from "react-dom";
 import {
@@ -7,12 +7,16 @@ import {
   ArrowLeft,
   Leaf,
   ShieldCheck,
+  Truck,
+  MapPin,
+  Check,
 } from "lucide-react";
 import { api } from "../services/api";
 import { useCart } from "../features/cart/CartContext";
 import { useAuth } from "../features/auth/AuthContext";
 import ErrorToast from "../components/ErrorToast";
 import Seo from "../components/Seo";
+import ProductReviews from "../components/ProductReviews";
 
 const productCache = new Map();
 const productCacheLimit = 20;
@@ -40,8 +44,30 @@ export default function Product() {
       : 0;
   const { add } = useCart();
   const { user, ready } = useAuth();
+  const [postalCode, setPostalCode] = useState("");
+  const [postalCodeInput, setPostalCodeInput] = useState("");
+  const [editingPostalCode, setEditingPostalCode] = useState(true);
+  const [deliveryStatus, setDeliveryStatus] = useState("idle");
+  const [deliveryResult, setDeliveryResult] = useState(null);
+  const [deliveryError, setDeliveryError] = useState("");
+  const deliveryCheckController = useRef(null);
   const isAdmin = user?.role === "admin";
   const canPurchase = ready && !isAdmin;
+  const updateReviewSummary = useCallback(
+    (summary) => {
+      setProductState((current) => {
+        if (current.id !== id || !current.product) return current;
+        const updatedProduct = {
+          ...current.product,
+          rating: summary.averageRating,
+          reviewCount: summary.reviewCount,
+        };
+        cacheProduct(id, updatedProduct);
+        return { ...current, product: updatedProduct };
+      });
+    },
+    [id],
+  );
   function addToCart() {
     add(p);
     setAdded(true);
@@ -51,6 +77,13 @@ export default function Product() {
     navigate("/cart");
   }
   useEffect(() => {
+    deliveryCheckController.current?.abort();
+    setPostalCode("");
+    setPostalCodeInput("");
+    setEditingPostalCode(true);
+    setDeliveryStatus("idle");
+    setDeliveryResult(null);
+    setDeliveryError("");
     setAdded(false);
     setError("");
     const cachedProduct = productCache.get(id);
@@ -71,6 +104,53 @@ export default function Product() {
       });
     return () => controller.abort();
   }, [id]);
+  useEffect(
+    () => () => deliveryCheckController.current?.abort(),
+    [],
+  );
+  async function checkDelivery(event) {
+    event.preventDefault();
+    const nextPostalCode = postalCodeInput.trim();
+    if (!/^[1-9]\d{5}$/.test(nextPostalCode)) return;
+
+    deliveryCheckController.current?.abort();
+    const controller = new AbortController();
+    deliveryCheckController.current = controller;
+    setPostalCode(nextPostalCode);
+    setEditingPostalCode(false);
+    setDeliveryStatus("checking");
+    setDeliveryResult(null);
+    setDeliveryError("");
+    try {
+      const { data } = await api.get(`/products/${p._id}/delivery`, {
+        params: { postalCode: nextPostalCode },
+        signal: controller.signal,
+        timeout: 8000,
+        cache: false,
+      });
+      if (!controller.signal.aborted) {
+        setDeliveryResult(data);
+        setDeliveryStatus("complete");
+      }
+    } catch (requestError) {
+      if (controller.signal.aborted) return;
+      setDeliveryError(
+        requestError.code === "ECONNABORTED"
+          ? "Delivery check is taking too long. Please try again."
+          : requestError.response?.data?.message ||
+              "Could not check delivery. Please try again.",
+      );
+      setDeliveryStatus("error");
+    }
+  }
+  function editPostalCode() {
+    deliveryCheckController.current?.abort();
+    setPostalCodeInput(postalCode);
+    setEditingPostalCode(true);
+    setDeliveryStatus("idle");
+    setDeliveryResult(null);
+    setDeliveryError("");
+  }
   if (error)
     return (
       <section className="section">
@@ -164,7 +244,18 @@ export default function Product() {
         <span className="eyebrow">{p.category || "THE COLLECTION"}</span>
         <h1>{p.name}</h1>
         <div className="detail-rating">
-          ★★★★★ <span>{p.rating || "4.8"} / 5</span>
+          {p.reviewCount > 0 && (
+            <span className="detail-rating-stars" aria-hidden="true">
+              {"★".repeat(Math.round(Number(p.rating) || 0))}
+            </span>
+          )}
+          <span>
+            {p.reviewCount > 0
+              ? `${Number(p.rating).toFixed(1)} / 5 · ${p.reviewCount} ${
+                  p.reviewCount === 1 ? "review" : "reviews"
+                }`
+              : "No reviews yet"}
+          </span>
         </div>
         <div className="detail-pricing">
           <strong className="detail-price">₹{p.price}</strong>
@@ -212,6 +303,31 @@ export default function Product() {
             Added to your bag. <Link to="/cart">View bag</Link>
           </p>
         )}
+        <ProductDeliveryOptions
+          postalCode={postalCode}
+          postalCodeInput={postalCodeInput}
+          editingPostalCode={editingPostalCode}
+          deliveryStatus={deliveryStatus}
+          deliveryResult={deliveryResult}
+          deliveryError={deliveryError}
+          onPostalCodeInputChange={(value) => {
+            deliveryCheckController.current?.abort();
+            setPostalCodeInput(value);
+          }}
+          onPostalCodeSave={checkDelivery}
+          onPostalCodeEdit={editPostalCode}
+        />
+        {p.additionalDescription?.trim() && (
+          <section className="product-additional-description">
+            <h2>Product details</h2>
+            <p>{p.additionalDescription}</p>
+          </section>
+        )}
+        <ProductReviews
+          key={`${id}:${user?.id || user?._id || ""}`}
+          productId={id}
+          onSummaryChange={updateReviewSummary}
+        />
       </div>
       {canPurchase && createPortal(
         <div className="product-purchase-actions product-purchase-actions-mobile">
@@ -226,6 +342,122 @@ export default function Product() {
       </section>
     </>
   );
+}
+
+function ProductDeliveryOptions({
+  postalCode,
+  postalCodeInput,
+  editingPostalCode,
+  deliveryStatus,
+  deliveryResult,
+  deliveryError,
+  onPostalCodeInputChange,
+  onPostalCodeSave,
+  onPostalCodeEdit,
+}) {
+  return (
+    <section className="product-delivery-panel" aria-label="Delivery options">
+      <h2 className="product-delivery-heading">
+        DELIVERY OPTIONS <Truck size={20} aria-hidden="true" />
+      </h2>
+      {editingPostalCode ? (
+        <form className="product-delivery-postal-form" onSubmit={onPostalCodeSave}>
+          <label
+            className="product-delivery-visually-hidden"
+            htmlFor="product-delivery-postal-code"
+          >
+            Indian PIN code
+          </label>
+          <MapPin size={18} aria-hidden="true" />
+          <input
+            id="product-delivery-postal-code"
+            type="text"
+            inputMode="numeric"
+            autoComplete="postal-code"
+            maxLength={6}
+            pattern="[1-9][0-9]{5}"
+            title="Enter a valid 6-digit Indian PIN code"
+            placeholder="Enter PIN code"
+            value={postalCodeInput}
+            onChange={(event) =>
+              onPostalCodeInputChange(
+                event.target.value.replace(/\D/g, "").slice(0, 6),
+              )
+            }
+            required
+          />
+          <button type="submit" disabled={deliveryStatus === "checking"}>
+            {deliveryStatus === "checking" ? "Checking…" : "Check"}
+          </button>
+        </form>
+      ) : (
+        <div className="product-delivery-postal">
+          <span>{postalCode}</span>
+          {deliveryStatus === "complete" && (
+            <Check size={18} aria-label="PIN code checked" />
+          )}
+          <button type="button" onClick={onPostalCodeEdit}>
+            Change
+          </button>
+        </div>
+      )}
+      {deliveryStatus === "checking" && (
+        <p className="product-delivery-result" role="status">
+          Checking delivery availability…
+        </p>
+      )}
+      {deliveryStatus === "error" && (
+        <p
+          className="product-delivery-result product-delivery-result--unavailable"
+          role="alert"
+        >
+          {deliveryError}
+        </p>
+      )}
+      {deliveryStatus === "complete" && deliveryResult && (
+        <p
+          className={`product-delivery-result ${
+            deliveryResult.available
+              ? "product-delivery-result--available"
+              : "product-delivery-result--unavailable"
+          }`}
+          role="status"
+        >
+          {deliveryResult.available
+            ? `Delivery is available to ${postalCode}. ${getDeliveryEstimate(deliveryResult)}`
+            : `Delivery is not available to ${postalCode}.`}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function getDeliveryEstimate(result) {
+  if (result.estimatedDate) {
+    const timestamp = Date.parse(result.estimatedDate);
+    if (Number.isFinite(timestamp)) {
+      const expectedDate = new Intl.DateTimeFormat("en-IN", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        timeZone: "Asia/Kolkata",
+      }).format(timestamp);
+      return `Expected by ${expectedDate}.`;
+    }
+  }
+
+  const days = Number.parseFloat(result.estimatedDays);
+  if (Number.isFinite(days) && days > 0) {
+    const expectedDate = new Date();
+    expectedDate.setDate(expectedDate.getDate() + Math.ceil(days));
+    return `Estimated by ${new Intl.DateTimeFormat("en-IN", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      timeZone: "Asia/Kolkata",
+    }).format(expectedDate)}.`;
+  }
+  return "An estimated delivery date is not available yet.";
 }
 
 function PurchaseButtons({ stock, addToCart, buyNow }) {

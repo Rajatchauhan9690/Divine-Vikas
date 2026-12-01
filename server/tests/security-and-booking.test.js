@@ -23,6 +23,7 @@ let User;
 let Session;
 let ClassSession;
 let Product;
+let ProductReview;
 let Order;
 let Coupon;
 let ProductPaymentAttempt;
@@ -41,6 +42,7 @@ before(async () => {
   ({ default: Session } = await import('../src/models/Session.js'));
   ({ default: ClassSession } = await import('../src/models/ClassSession.js'));
   ({ default: Product } = await import('../src/models/Product.js'));
+  ({ default: ProductReview } = await import('../src/models/ProductReview.js'));
   ({ default: Order } = await import('../src/models/Order.js'));
   ({ default: Coupon } = await import('../src/models/Coupon.js'));
   ({ default: ProductPaymentAttempt } = await import('../src/models/ProductPaymentAttempt.js'));
@@ -63,6 +65,7 @@ beforeEach(async () => {
     Session.deleteMany({}),
     ClassSession.deleteMany({}),
     Product.deleteMany({}),
+    ProductReview.deleteMany({}),
     Order.deleteMany({}),
     Coupon.deleteMany({}),
     ProductPaymentAttempt.deleteMany({}),
@@ -1535,6 +1538,7 @@ test('admin can edit product details without replacing its image', async () => {
     .field('category', 'Mood uplifters')
     .field('shortDescription', 'Updated short description')
     .field('description', 'Updated description')
+    .field('additionalDescription', 'Additional product details')
     .field('stock', '12')
     .field('shippingLengthCm', '12')
     .field('shippingBreadthCm', '8')
@@ -1546,6 +1550,10 @@ test('admin can edit product details without replacing its image', async () => {
   assert.equal(response.body.product.stock, 12);
   assert.equal(response.body.product.returnable, true);
   assert.equal(response.body.product.returnWindowDays, 3);
+  assert.equal(
+    response.body.product.additionalDescription,
+    'Additional product details',
+  );
   assert.equal(response.body.product.shippingLengthCm, 12);
   assert.equal(response.body.product.shippingBreadthCm, 8);
   assert.equal(response.body.product.shippingHeightCm, 4);
@@ -1615,6 +1623,60 @@ test('admin can edit product details without replacing its image', async () => {
     .expect(200);
   assert.equal(nonReturnable.body.product.returnable, false);
   assert.equal(nonReturnable.body.product.returnWindowDays, null);
+});
+
+test('signed-in users can create and update product reviews without a purchase', async () => {
+  const reviewer = await registerUser('product-review-customer@example.com');
+  const product = await Product.create({
+    name: 'Customer Review Product',
+    price: 250,
+    stock: 3,
+  });
+  const productUrl = `/api/products/${product._id}/reviews`;
+  const authorization = {
+    Authorization: `Bearer ${reviewer.accessToken}`,
+  };
+
+  await request(app)
+    .put(productUrl)
+    .field('rating', '4')
+    .field('description', 'An unauthenticated review.')
+    .expect(401);
+  await request(app)
+    .get(`${productUrl}/mine`)
+    .set(authorization)
+    .expect(200)
+    .expect(({ body }) => assert.equal(body.review, null));
+  await request(app)
+    .get(productUrl)
+    .expect(200)
+    .expect(({ body }) => assert.equal(body.summary.reviewCount, 0));
+
+  const firstReview = await request(app)
+    .put(productUrl)
+    .set(authorization)
+    .field('rating', '4')
+    .field('description', 'A lovely everyday fragrance.')
+    .expect(200);
+  assert.equal(firstReview.body.review.rating, 4);
+  assert.equal(firstReview.body.review.user.name, 'Test User');
+  assert.equal(firstReview.body.summary.averageRating, 4);
+  assert.equal(firstReview.body.summary.reviewCount, 1);
+  assert.equal((await Product.findById(product._id)).rating, 4);
+
+  const publicReviews = await request(app)
+    .get(productUrl)
+    .expect(200);
+  assert.equal(publicReviews.body.reviews[0].description, 'A lovely everyday fragrance.');
+
+  const updatedReview = await request(app)
+    .put(productUrl)
+    .set(authorization)
+    .field('rating', '2')
+    .field('description', 'Updated feedback.')
+    .expect(200);
+  assert.equal(updatedReview.body.summary.averageRating, 2);
+  assert.equal(updatedReview.body.summary.reviewCount, 1);
 });
 
 test('non-returnable products are disclosed and block returns for their orders', async () => {
@@ -2563,6 +2625,77 @@ test('Shiprocket tracking webhook records delivery and missing setup fails clear
     else process.env.SHIPROCKET_PASSWORD = originalPassword;
     if (originalPickupLocation === undefined) delete process.env.SHIPROCKET_PICKUP_LOCATION;
     else process.env.SHIPROCKET_PICKUP_LOCATION = originalPickupLocation;
+  }
+});
+
+test('public product delivery checks return availability and the courier ETA', async () => {
+  const product = await Product.create({
+    name: 'Delivery Check Product',
+    price: 250,
+    stock: 3,
+    shippingWeightKg: 0.35,
+  });
+  const originalFetch = globalThis.fetch;
+  const originalPickupPostcode = process.env.SHIPROCKET_PICKUP_POSTCODE;
+  const originalShiprocketEmail = process.env.SHIPROCKET_EMAIL;
+  const originalShiprocketPassword = process.env.SHIPROCKET_PASSWORD;
+  let available = true;
+  let serviceabilityUrl;
+  process.env.SHIPROCKET_PICKUP_POSTCODE = '411001';
+  process.env.SHIPROCKET_EMAIL = 'product-delivery-quote@example.test';
+  process.env.SHIPROCKET_PASSWORD = 'test-shiprocket-password';
+  globalThis.fetch = async (url) => {
+    if (String(url).endsWith('/auth/login'))
+      return Response.json({ token: 'test-product-delivery-token' });
+    if (String(url).includes('/courier/serviceability/')) {
+      serviceabilityUrl = new URL(String(url));
+      return Response.json({
+        data: {
+          available_courier_companies: available
+            ? [
+                {
+                  courier_company_id: 7,
+                  rate: 50,
+                  estimated_delivery_days: '3',
+                  etd: '2026-12-04',
+                },
+              ]
+            : [],
+        },
+      });
+    }
+    throw new Error(`Unexpected Shiprocket request: ${url}`);
+  };
+  try {
+    const availableResponse = await request(app)
+      .get(`/api/products/${product._id}/delivery?postalCode=411001`)
+      .expect(200);
+    assert.equal(availableResponse.body.available, true);
+    assert.equal(availableResponse.body.estimatedDate, '2026-12-04');
+    assert.equal(availableResponse.body.estimatedDays, '3');
+    assert.equal(serviceabilityUrl.searchParams.get('delivery_postcode'), '411001');
+    assert.equal(serviceabilityUrl.searchParams.get('weight'), '0.35');
+
+    available = false;
+    const unavailableResponse = await request(app)
+      .get(`/api/products/${product._id}/delivery?postalCode=000000`)
+      .expect(400);
+    assert.equal(unavailableResponse.body.code, 'INVALID_POSTAL_CODE');
+    const noCourierResponse = await request(app)
+      .get(`/api/products/${product._id}/delivery?postalCode=411002`)
+      .expect(200);
+    assert.equal(noCourierResponse.body.available, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalPickupPostcode === undefined)
+      delete process.env.SHIPROCKET_PICKUP_POSTCODE;
+    else process.env.SHIPROCKET_PICKUP_POSTCODE = originalPickupPostcode;
+    if (originalShiprocketEmail === undefined)
+      delete process.env.SHIPROCKET_EMAIL;
+    else process.env.SHIPROCKET_EMAIL = originalShiprocketEmail;
+    if (originalShiprocketPassword === undefined)
+      delete process.env.SHIPROCKET_PASSWORD;
+    else process.env.SHIPROCKET_PASSWORD = originalShiprocketPassword;
   }
 });
 

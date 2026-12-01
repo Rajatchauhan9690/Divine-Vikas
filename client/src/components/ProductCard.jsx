@@ -36,7 +36,14 @@ function ProductCard({ product }) {
             )}
           </div>
           <span className="rating">
-            <Star size={13} fill="currentColor" /> {product.rating || "4.8"}
+            {product.reviewCount > 0 ? (
+              <>
+                <Star size={13} fill="currentColor" />
+                {Number(product.rating).toFixed(1)} · {product.reviewCount}
+              </>
+            ) : (
+              "No reviews"
+            )}
           </span>
         </div>
       </div>
