@@ -5,6 +5,8 @@ import {
   deleteCloudinaryImage,
   uploadProductImage,
 } from "../services/cloudinaryService.js";
+import { getShiprocketCouriers } from "../services/shiprocketService.js";
+import { calculateShippingPackage } from "../utils/shippingPackage.js";
 
 function parseReturnWindowDays(value) {
   if (value === undefined || value === null || String(value).trim() === "")
@@ -105,6 +107,71 @@ export const getProduct = asyncHandler(async (req, res) => {
   }
   res.json({ success: true, product });
 });
+export const checkProductDelivery = asyncHandler(async (req, res) => {
+  const postalCode =
+    typeof req.query.postalCode === "string" ? req.query.postalCode.trim() : "";
+  if (!/^[1-9]\d{5}$/.test(postalCode))
+    throw new AppError(
+      "Enter a valid 6-digit Indian PIN code",
+      400,
+      "INVALID_POSTAL_CODE",
+    );
+
+  const product = await Product.findOne({
+    _id: req.params.id,
+    active: true,
+  })
+    .select("price shippingWeightKg")
+    .lean();
+  if (!product)
+    throw new AppError("Product not found", 404, "PRODUCT_NOT_FOUND");
+  if (!Number.isFinite(product.shippingWeightKg) || product.shippingWeightKg <= 0)
+    throw new AppError(
+      "Delivery can't be checked yet because this product's shipping weight is missing. Please contact the store.",
+      400,
+      "SHIPPING_WEIGHT_REQUIRED",
+    );
+
+  const packageData = calculateShippingPackage([
+    { shippingWeightKg: product.shippingWeightKg, quantity: 1 },
+  ]);
+  const couriers = await getShiprocketCouriers({
+    deliveryPostalCode: postalCode,
+    ...packageData,
+    declaredValue: product.price,
+  });
+  const fastestCourier = couriers
+    .map((courier) => ({
+      courier,
+      days: Number.parseFloat(courier.estimated_delivery_days),
+      rate: Number(courier.rate),
+      id: Number(courier.courier_company_id),
+    }))
+    .filter(
+      ({ days, rate, id }) =>
+        Number.isFinite(days) &&
+        days > 0 &&
+        Number.isFinite(rate) &&
+        rate >= 0 &&
+        Number.isInteger(id) &&
+        id > 0,
+    )
+    .sort((left, right) => left.days - right.days || left.rate - right.rate)[0]
+    ?.courier;
+
+  res.json({
+    success: true,
+    postalCode,
+    available: Boolean(fastestCourier),
+    estimatedDate:
+      typeof fastestCourier?.etd === "string" ? fastestCourier.etd : "",
+    estimatedDays:
+      fastestCourier?.estimated_delivery_days === undefined ||
+      fastestCourier?.estimated_delivery_days === null
+        ? ""
+        : String(fastestCourier.estimated_delivery_days),
+  });
+});
 export const createProduct = asyncHandler(async (req, res) => {
   const {
     name,
@@ -113,6 +180,7 @@ export const createProduct = asyncHandler(async (req, res) => {
     category,
     shortDescription,
     description,
+    additionalDescription,
     stock,
     shippingWeightKg: rawShippingWeightKg,
     shippingLengthCm: rawShippingLengthCm,
@@ -149,6 +217,9 @@ export const createProduct = asyncHandler(async (req, res) => {
     typeof description !== "string" ||
     !description.trim() ||
     description.trim().length > 3000 ||
+    (additionalDescription !== undefined &&
+      (typeof additionalDescription !== "string" ||
+        additionalDescription.length > 3000)) ||
     stock === undefined ||
     stock === null ||
     String(stock).trim() === "" ||
@@ -187,6 +258,10 @@ export const createProduct = asyncHandler(async (req, res) => {
       category,
       shortDescription: shortDescription.trim(),
       description: description.trim(),
+      additionalDescription:
+        typeof additionalDescription === "string"
+          ? additionalDescription.trim()
+          : "",
       image: uploadedImage.url,
       stock: parsedStock,
       shippingWeightKg,
@@ -223,6 +298,7 @@ export const updateProduct = asyncHandler(async (req, res) => {
     category,
     shortDescription,
     description,
+    additionalDescription,
     stock,
     shippingWeightKg: rawShippingWeightKg,
     shippingLengthCm: rawShippingLengthCm,
@@ -269,6 +345,9 @@ export const updateProduct = asyncHandler(async (req, res) => {
     typeof description !== "string" ||
     !description.trim() ||
     description.trim().length > 3000 ||
+    (additionalDescription !== undefined &&
+      (typeof additionalDescription !== "string" ||
+        additionalDescription.length > 3000)) ||
     stock === undefined ||
     stock === null ||
     String(stock).trim() === "" ||
@@ -337,6 +416,8 @@ export const updateProduct = asyncHandler(async (req, res) => {
     product.category = category;
     product.shortDescription = shortDescription.trim();
     product.description = description.trim();
+    if (additionalDescription !== undefined)
+      product.additionalDescription = additionalDescription.trim();
     product.stock = parsedStock;
     if (shippingWeightKg !== undefined)
       product.shippingWeightKg = shippingWeightKg;

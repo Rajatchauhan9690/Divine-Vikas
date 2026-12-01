@@ -18,12 +18,12 @@ function configureCloudinary() {
   });
 }
 
-export async function uploadProductImage(buffer) {
+async function uploadImage(buffer, folder, imageDescription) {
   configureCloudinary();
   return new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream(
       {
-        folder: "divine-vikas/products",
+        folder: `divine-vikas/${folder}`,
         public_id: randomUUID(),
         resource_type: "image",
         overwrite: false,
@@ -32,7 +32,7 @@ export async function uploadProductImage(buffer) {
         if (error || !result?.secure_url || !result.public_id)
           return reject(
             new AppError(
-              "Could not upload the product image to Cloudinary",
+              `Could not upload the ${imageDescription} to Cloudinary`,
               502,
               "IMAGE_UPLOAD_FAILED",
             ),
@@ -43,7 +43,7 @@ export async function uploadProductImage(buffer) {
     stream.on("error", () =>
       reject(
         new AppError(
-          "Could not upload the product image to Cloudinary",
+          `Could not upload the ${imageDescription} to Cloudinary`,
           502,
           "IMAGE_UPLOAD_FAILED",
         ),
@@ -51,6 +51,14 @@ export async function uploadProductImage(buffer) {
     );
     stream.end(buffer);
   });
+}
+
+export function uploadProductImage(buffer) {
+  return uploadImage(buffer, "products", "product image");
+}
+
+export function uploadProductReviewImage(buffer) {
+  return uploadImage(buffer, "product-reviews", "review image");
 }
 
 export async function deleteCloudinaryImage(publicId) {

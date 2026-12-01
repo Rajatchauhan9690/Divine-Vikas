@@ -615,12 +615,87 @@ export default function OfferingGame() {
               </div>
             )}
             {animation && (
+              <div
+                className={`offering-game__gift offering-game__gift--${animation}`}
+                aria-hidden="true"
+              >
+                {animation === "flowers" ? (
+                  <svg viewBox="0 0 48 48">
+                    <path
+                      d="M24 43V24m0 12c-5-7-10-7-13-5m13 1c5-7 10-7 13-5m-13-8c-5-5-8-4-10-2m10-1c4-5 8-4 10-2"
+                      fill="none"
+                      stroke="#39734c"
+                      strokeLinecap="round"
+                      strokeWidth="2.5"
+                    />
+                    <g fill="#df8d4a" stroke="#9d5a39" strokeWidth="0.7">
+                      <circle cx="14" cy="10" r="3.5" />
+                      <circle cx="20" cy="7" r="3.5" />
+                      <circle cx="26" cy="10" r="3.5" />
+                      <circle cx="18" cy="14" r="3.5" />
+                      <circle cx="25" cy="16" r="3.5" />
+                    </g>
+                    <g fill="#f3d16f">
+                      <circle cx="14" cy="10" r="1.2" />
+                      <circle cx="20" cy="7" r="1.2" />
+                      <circle cx="26" cy="10" r="1.2" />
+                      <circle cx="18" cy="14" r="1.2" />
+                      <circle cx="25" cy="16" r="1.2" />
+                    </g>
+                  </svg>
+                ) : (
+                  <svg viewBox="0 0 48 48">
+                    <path
+                      d="M20 5h8v6l5 5v25H15V16l5-5z"
+                      fill="#f5e8c9"
+                      stroke="#9b7130"
+                      strokeLinejoin="round"
+                      strokeWidth="2"
+                    />
+                    <path d="M20 5h8v6h-8z" fill="#b9852d" />
+                    <path
+                      d="M16 23h16v13H16z"
+                      fill="#c59b50"
+                      opacity="0.82"
+                    />
+                    <path
+                      d="M20 29c2-3 6-3 8 0"
+                      fill="none"
+                      stroke="#fff9e9"
+                      strokeLinecap="round"
+                      strokeWidth="2"
+                    />
+                  </svg>
+                )}
+              </div>
+            )}
+            {animation && (
               <div className="offering-game__particles" aria-hidden="true">
-                {Array.from({ length: 14 }, (_, index) => (
+                {Array.from({ length: 16 }, (_, index) => (
                   <span
                     className="offering-game__particle"
                     key={index}
-                    style={{ "--particle-index": index }}
+                    style={{
+                      "--particle-delay": `${(index % 7) * 45}ms`,
+                      "--particle-duration": `${1.25 + (index % 5) * 0.12}s`,
+                      "--flower-start-x": `${22 + (index % 4) * 1}%`,
+                      "--flower-start-y": `${22 + (index % 4) * 2}%`,
+                      "--flower-mid-x": `${13 + (index % 4) * 1}%`,
+                      "--flower-mid-y": `${21 + (index % 3) * 2}%`,
+                      "--flower-end-x": `${25 + (index % 4) * 1}%`,
+                      "--flower-end-y": `${49 + (index % 4) * 2}%`,
+                      "--flower-mid-rotation": `${180 + (index % 3) * 80}deg`,
+                      "--flower-end-rotation": `${460 + (index % 4) * 150}deg`,
+                      "--flower-size": `${8 + (index % 4) * 2}px`,
+                      "--mist-start-x": `${22 + (index % 4) * 1}%`,
+                      "--mist-start-y": `${22 + (index % 4) * 2}%`,
+                      "--mist-mid-x": `${13 + (index % 4) * 1}%`,
+                      "--mist-mid-y": `${22 + (index % 4) * 1.5}%`,
+                      "--mist-end-x": `${25 + (index % 4) * 1}%`,
+                      "--mist-end-y": `${49 + (index % 4) * 2}%`,
+                      "--mist-scale": `${1.45 + (index % 4) * 0.2}`,
+                      "--mist-size": `${22 + (index % 4) * 4}px`,
+                    }}
                   />
                 ))}
               </div>

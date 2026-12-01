@@ -39,6 +39,7 @@ const blank = {
   category: "",
   shortDescription: "",
   description: "",
+  additionalDescription: "",
   image: null,
   stock: "",
   shippingWeightKg: "",
@@ -134,6 +135,13 @@ function validateProductForm(values, requireImage = true) {
     errors.description = "Enter a product description.";
   else if (values.description.trim().length > 3000)
     errors.description = "Description cannot exceed 3000 characters.";
+
+  if (
+    typeof values.additionalDescription !== "string" ||
+    values.additionalDescription.length > 3000
+  )
+    errors.additionalDescription =
+      "Additional product details cannot exceed 3000 characters.";
 
   if (!values.image && requireImage) errors.image = "Choose a product image.";
   else if (
@@ -353,6 +361,7 @@ export default function Admin() {
       category: product.category || "",
       shortDescription: product.shortDescription || "",
       description: product.description || "",
+      additionalDescription: product.additionalDescription || "",
       image: null,
       stock: String(product.stock ?? ""),
       shippingWeightKg:
@@ -977,6 +986,34 @@ export default function Admin() {
                     {productErrors.description}
                   </small>
                 )}
+              </label>
+              <label className="wide">
+                Additional product details (shown below delivery options)
+                <textarea
+                  rows="4"
+                  maxLength="3000"
+                  placeholder="Add product details to display below delivery options."
+                  aria-invalid={Boolean(productErrors.additionalDescription)}
+                  aria-describedby={
+                    productErrors.additionalDescription
+                      ? "product-additional-description-help"
+                      : undefined
+                  }
+                  value={form.additionalDescription}
+                  onChange={(e) =>
+                    updateProductField("additionalDescription", e.target.value)
+                  }
+                />
+                {productValidationAttempted &&
+                  productErrors.additionalDescription && (
+                    <small
+                      id="product-additional-description-help"
+                      className="admin-field-error"
+                      role="alert"
+                    >
+                      {productErrors.additionalDescription}
+                    </small>
+                  )}
               </label>
               <button
                 className="btn btn-admin-save class-payment-pill"

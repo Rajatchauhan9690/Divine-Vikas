@@ -105,7 +105,6 @@ export default function Cart() {
     ) && /^\+?[0-9 ()-]{8,20}$/.test(deliveryAddress.phone);
   useEffect(() => {
     if (
-      !profileLoaded ||
       !user ||
       user.role === "admin" ||
       !items.length ||
@@ -117,6 +116,7 @@ export default function Cart() {
     }
 
     let active = true;
+    const controller = new AbortController();
     requestedQuoteKey.current = shippingQuoteKey;
     setQuoteLoadingKey(shippingQuoteKey);
     setQuoteErrorKey("");
@@ -129,6 +129,9 @@ export default function Cart() {
             quantity: item.qty,
           })),
           shippingAddress: deliveryAddress,
+        }, {
+          signal: controller.signal,
+          timeout: 8000,
         })
         .then(({ data }) => {
           if (!active) return;
@@ -144,8 +147,10 @@ export default function Cart() {
           requestedQuoteKey.current = "";
           setQuoteErrorKey(shippingQuoteKey);
           setMessage(
-            error.response?.data?.message ||
-              "Could not check delivery options. Please try again.",
+            error.code === "ECONNABORTED"
+              ? "Delivery options are taking too long to load. Please try again."
+              : error.response?.data?.message ||
+                  "Could not check delivery options. Please try again.",
           );
         })
         .finally(() => {
@@ -156,12 +161,13 @@ export default function Cart() {
     return () => {
       active = false;
       window.clearTimeout(timer);
+      controller.abort();
+      if (requestedQuoteKey.current === shippingQuoteKey)
+        requestedQuoteKey.current = "";
     };
   }, [
-    profileLoaded,
     user,
     items.length,
-    deliveryAddress,
     shippingQuoteKey,
     currentShippingQuote,
     quoteRetry,
@@ -642,9 +648,10 @@ export default function Cart() {
                     </div>
                     <button
                       type="button"
-                      className="text-link"
+                      className="cart-new-address-button"
                       onClick={() => setNewAddress(true)}
                     >
+                      <Plus size={16} aria-hidden="true" />
                       Use a new address
                     </button>
                   </>
@@ -899,9 +906,17 @@ export default function Cart() {
                   : checkoutStep === "cart"
                     ? quoteLoading
                       ? "Checking options…"
-                      : canRequestShippingQuote
-                        ? "Loading options…"
-                        : "Complete address to check"
+                      : quoteError
+                        ? "Couldn’t load options"
+                        : currentShippingQuote
+                          ? currentShippingQuote.couriers.length
+                            ? "Choose delivery"
+                            : "Unavailable"
+                        : canRequestShippingQuote
+                          ? user
+                            ? "Preparing options…"
+                            : "Sign in to check"
+                          : "Complete address to check"
                     : "Choose delivery"}
               </span>
             </div>
