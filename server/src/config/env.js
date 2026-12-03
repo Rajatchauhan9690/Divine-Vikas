@@ -36,6 +36,7 @@ export const env = {
       .filter(Boolean),
     "https://divine-vikas-mp969ym3q-rajats-projects-149ec79a.vercel.app",
     "https://divine-vikas.vercel.app",
+    "www.divinevikas.com",
   ].filter((origin, index, origins) => origins.indexOf(origin) === index),
   accessSecret: process.env.ACCESS_TOKEN_SECRET,
   refreshSecret: process.env.REFRESH_TOKEN_SECRET,
