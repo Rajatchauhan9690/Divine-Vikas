@@ -34,8 +34,7 @@ export const env = {
       .split(",")
       .map((origin) => origin.trim())
       .filter(Boolean),
-    "https://divine-vikas-mp969ym3q-rajats-projects-149ec79a.vercel.app",
-    "https://divine-vikas.vercel.app",
+
     "https://www.divinevikas.in",
   ].filter((origin, index, origins) => origins.indexOf(origin) === index),
   accessSecret: process.env.ACCESS_TOKEN_SECRET,
